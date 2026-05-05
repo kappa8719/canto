@@ -115,6 +115,8 @@ const TokenType = enum {
     F64,
     Bool,
     Char,
+
+    EOF,
 };
 
 const Token = struct { token_type: TokenType, lexeme: []const u8, line: u32, literal: ?TokenLiteral = null };
@@ -194,6 +196,8 @@ const Lexer = struct {
             self.start = self.current;
             try self.parseToken(allocator);
         }
+
+        self.appendToken(allocator, TokenType.EOF);
     }
 
     fn parseToken(self: *Lexer, allocator: std.mem.Allocator) !void {
@@ -321,6 +325,161 @@ const Expr = union(enum) {
     };
 
     const Unary = struct { operator: Token, right: *const Expr };
+};
+
+const Parser = struct {
+    tokens: []Token,
+    current: u32 = 0,
+    allocator: std.mem.Allocator,
+
+    fn end(self: *Parser) bool {
+        return self.peek() == TokenType.EOF;
+    }
+
+    fn advance(self: *Parser) ?Token {
+        if (!self.end()) self.current += 1;
+        self.tokens[self.current - 1];
+    }
+
+    fn peek(self: *Parser) ?Token {
+        return self.tokens[self.current];
+    }
+
+    fn advanceIf(self: *Parser, ty: TokenType) bool {
+        if (self.matchesCurrent(ty)) {
+            _ = self.advance();
+            return true;
+        }
+
+        return false;
+    }
+
+    fn advanceIfAnyOf(self: *Parser, types: []const TokenType) bool {
+        for (types) |ty| {
+            if (self.matchesCurrent(ty)) {
+                _ = self.advance();
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    fn matchesCurrent(self: *Parser, ty: TokenType) bool {
+        return !self.end() and self.peek() == ty;
+    }
+
+    fn parseExpression(self: *Parser) !Expr {
+        return self.parseEquality();
+    }
+
+    fn parseEquality(self: *Parser) !Expr {
+        var expr = try self.parseComparison();
+
+        while (self.advanceIfAnyOf(&.{ TokenType.BangEqual, TokenType.EqualEqual })) {
+            const operator = self.tokens[self.current - 1];
+            const left = try self.allocator.create(Expr);
+            const right = try self.allocator.create(Expr);
+
+            left.* = expr;
+            right.* = self.parseComparison();
+
+            expr = Expr{
+                .binary = Expr.Binary{
+                    .left = left,
+                    .operator = operator,
+                    .right = right,
+                },
+            };
+        }
+    }
+
+    fn parseComparison(self: *Parser) !Expr {
+        var expr = try self.parseTerm();
+
+        while (self.advanceIfAnyOf(&.{ TokenType.Greater, TokenType.GreaterEqual, TokenType.Less, TokenType.LessEqual })) {
+            const operator = self.tokens[self.current - 1];
+            const left = try self.allocator.create(Expr);
+            const right = try self.allocator.create(Expr);
+
+            left.* = expr;
+            right.* = self.parseTerm();
+
+            expr = Expr{
+                .binary = Expr.Binary{
+                    .left = left,
+                    .operator = operator,
+                    .right = right,
+                },
+            };
+        }
+    }
+
+    fn parseTerm(self: *Parser) !Expr {
+        var expr = try self.parseFactor();
+
+        while (self.advanceIfAnyOf(&.{ TokenType.Minus, TokenType.Plus })) {
+            const operator = self.tokens[self.current - 1];
+            const left = try self.allocator.create(Expr);
+            const right = try self.allocator.create(Expr);
+
+            left.* = expr;
+            right.* = self.parseFactor();
+
+            expr = Expr{
+                .binary = Expr.Binary{
+                    .left = left,
+                    .operator = operator,
+                    .right = right,
+                },
+            };
+        }
+    }
+
+    fn parseFactor(self: *Parser) !Expr {
+        var expr = try self.parseUnary();
+
+        while (self.advanceIfAnyOf(&.{ TokenType.Slash, TokenType.Star })) {
+            const operator = self.tokens[self.current - 1];
+            const left = try self.allocator.create(Expr);
+            const right = try self.allocator.create(Expr);
+
+            left.* = expr;
+            right.* = self.parseUnary();
+
+            expr = Expr{
+                .binary = Expr.Binary{
+                    .left = left,
+                    .operator = operator,
+                    .right = right,
+                },
+            };
+        }
+    }
+
+    fn parseUnary(self: *Parser) !Expr {
+        if (self.advanceIfAnyOf(&.{ TokenType.Bang, TokenType.Minus })) {
+            const operator = self.tokens[self.current - 1];
+            const right = try self.allocator.create(Expr);
+
+            right.* = self.parseUnary();
+
+            return Expr{
+                .unary = Expr.Unary{
+                    .operator = operator,
+                    .right = right,
+                },
+            };
+        }
+
+        return self.parsePrimary();
+    }
+
+    fn parsePrimary(self: *Parser) !Expr {
+        _ = self;
+
+        return error.Unimplemented;
+    }
 };
 
 fn printAst(root: *const Expr) void {
