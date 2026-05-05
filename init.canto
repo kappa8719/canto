@@ -1,0 +1,12 @@
+fn operate(a: i32, b: i32) -> i32 {
+  return a / b
+}
+
+let a = 1i32
+let b = 3
+let c = a * b + 5
+let d = operate(40, c)
+let mut e = 5
+e = d
+
+let f = "Hello, World!"
